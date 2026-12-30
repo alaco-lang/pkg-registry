@@ -50,4 +50,4 @@ Each `packages/<name>.json` file contains `name`, `description`, `repository`, `
 }
 ```
 
-Run `python3 scripts/validate_registry.py` to validate the index and package metadata locally. The GitHub Actions workflow also checks that every referenced GitHub Release contains its expected archive asset.
+Run `python3 scripts/validate_registry.py` to validate the index and package metadata locally. The GitHub Actions workflow also checks that every referenced GitHub Release contains its expected archive asset and that previously published version checksums and download URLs remain unchanged.

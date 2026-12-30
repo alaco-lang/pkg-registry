@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
@@ -41,6 +42,45 @@ def load_json(path: Path) -> dict:
 
 def valid_semver(version: object) -> bool:
     return isinstance(version, str) and SEMVER.fullmatch(version) is not None
+
+
+def validate_immutable_history() -> None:
+    result = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", "origin/main", "packages"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    previous_files = [
+        line for line in result.stdout.splitlines() if line.endswith(".json")
+    ]
+    for relative_path in previous_files:
+        path = ROOT / relative_path
+        if not path.is_file():
+            raise ValidationError(f"{relative_path}: published package metadata cannot be removed")
+        previous = subprocess.run(
+            ["git", "show", f"origin/main:{relative_path}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        old_package = json.loads(previous.stdout)
+        current_package = load_json(path)
+        current_versions = {
+            release.get("version"): release
+            for release in current_package.get("versions", [])
+            if isinstance(release, dict)
+        }
+        for old_release in old_package.get("versions", []):
+            version = old_release.get("version")
+            current_release = current_versions.get(version)
+            if current_release is None:
+                raise ValidationError(f"{relative_path}: published version {version} cannot be removed")
+            for field in ("sha256", "download"):
+                if current_release.get(field) != old_release.get(field):
+                    raise ValidationError(
+                        f"{relative_path}: published version {version} cannot change {field}"
+                    )
 
 
 def validate(check_releases: bool = False) -> list[str]:
@@ -148,8 +188,11 @@ def validate(check_releases: bool = False) -> list[str]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-releases", action="store_true", help="check that every referenced GitHub release asset exists")
+    parser.add_argument("--verify-immutable", action="store_true", help="reject changes to previously published release identities")
     arguments = parser.parse_args()
     try:
+        if arguments.verify_immutable:
+            validate_immutable_history()
         names = validate(check_releases=arguments.verify_releases)
     except ValidationError as error:
         print(f"Registry validation failed: {error}", file=sys.stderr)
