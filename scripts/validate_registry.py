@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import argparse
 import re
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -163,14 +164,25 @@ def validate(check_releases: bool = False) -> list[str]:
                 raise ValidationError(f"{path.relative_to(ROOT)}: {version} has an invalid release URL")
             if check_releases:
                 release_url = f"https://api.github.com/repos/{REGISTRY}/releases/tags/{expected_tag}"
-                request = Request(release_url, headers={"Accept": "application/vnd.github+json", "User-Agent": "alaco-registry-validator"})
+                headers = {
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "alaco-registry-validator",
+                }
+                if token := os.environ.get("GITHUB_TOKEN"):
+                    headers["Authorization"] = f"Bearer {token}"
+                request = Request(release_url, headers=headers)
                 try:
                     with urlopen(request, timeout=20) as response:
                         release_data = json.load(response)
                 except Exception as error:  # urllib exposes HTTP and transport failures separately.
                     raise ValidationError(f"{path.relative_to(ROOT)}: GitHub release {expected_tag!r} is unavailable: {error}") from error
                 assets = release_data.get("assets", [])
-                if not any(asset.get("name") == expected_asset and asset.get("state") == "uploaded" for asset in assets):
+                if release_data.get("tag_name") != expected_tag or not any(
+                    asset.get("name") == expected_asset
+                    and asset.get("state") == "uploaded"
+                    and asset.get("browser_download_url") == download
+                    for asset in assets
+                ):
                     raise ValidationError(f"{path.relative_to(ROOT)}: GitHub release {expected_tag!r} is missing {expected_asset!r}")
 
         latest = package.get("latest")

@@ -22,4 +22,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Validate index and package metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/validate_registry.py --verify-releases --verify-immutable
